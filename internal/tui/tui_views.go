@@ -16,7 +16,19 @@ import (
 
 // ---------- View ----------
 
+// Outer padding so rounded terminal corners don't clip content.
+const (
+	padX = 2 // columns left/right
+	padY = 1 // rows top/bottom
+)
+
+var frameStyle = lipgloss.NewStyle().Padding(padY, padX)
+
 func (m tuiModel) View() string {
+	return frameStyle.Render(m.viewInner())
+}
+
+func (m tuiModel) viewInner() string {
 	var b strings.Builder
 	b.WriteString(m.headerBar())
 	b.WriteString("\n")

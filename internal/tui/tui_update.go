@@ -16,7 +16,9 @@ func (m tuiModel) Init() tea.Cmd { return tickEvery() }
 func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width, m.height = msg.Width, msg.Height
+		// Reserve the outer frame padding so the layout still fits on screen.
+		m.width = max(0, msg.Width-2*padX)
+		m.height = max(0, msg.Height-2*padY)
 		return m, nil
 	case notesEditorMsg:
 		if msg.err != nil {
