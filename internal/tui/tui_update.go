@@ -206,22 +206,27 @@ func (m tuiModel) updateBrowse(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			// 	m.status = "That block is already closed."
 			// 	return m, nil
 			// }
+			hoursStr := blockHoursString(d)
 			if d.blockType == "shallow" {
 				m.mode = "form"
 				m.formPurpose = "block_update_shallow"
 				m.f = newForm(fmt.Sprintf("Updating shallow block #%d", b.blockNum), shallowUpdateFieldLabels, []string{
-					valOrEmpty(d.outcome), valOrEmpty(d.doneNotes),
+					valOrEmpty(d.outcome), valOrEmpty(d.doneNotes), hoursStr,
 				})
 				m.f.ctxID = b.id
+				m.f.ctxClosed = d.closedAt != nil
+				m.f.ctxHours = hoursStr
 			} else {
 				m.mode = "form"
 				m.formPurpose = "block_update"
 				m.f = newForm(fmt.Sprintf("Updating block #%d", b.blockNum), blockUpdateFieldLabels, []string{
 					valOrEmpty(d.outcome), valOrEmpty(d.contextReload),
 					valOrEmpty(d.deliverable), valOrEmpty(d.doneNotes), valOrEmpty(d.notDoneNotes),
-					valOrEmpty(d.filesLinks),
+					valOrEmpty(d.filesLinks), hoursStr,
 				})
 				m.f.ctxID = b.id
+				m.f.ctxClosed = d.closedAt != nil
+				m.f.ctxHours = hoursStr
 				m.f.field = 2
 			}
 		case tabGoals:
@@ -425,6 +430,40 @@ func valOrEmpty(s string) string {
 	return s
 }
 
+// blockHoursString renders a closed block's length in hours, rounded to one
+// decimal, so it can be shown in and overwritten from the update form.
+func blockHoursString(d tuiBlockDetail) string {
+	if d.closedAt == nil {
+		return ""
+	}
+	created, err := util.ParseTimestamp(d.createdAt)
+	if err != nil {
+		return ""
+	}
+	closed, err := util.ParseTimestamp(*d.closedAt)
+	if err != nil {
+		return ""
+	}
+	h := closed.Sub(created).Hours()
+	return strconv.FormatFloat(float64(int(h*10+0.5))/10, 'f', -1, 64)
+}
+
+// parseBlockHours validates the optional hours field and reports whether it
+// differs from the value the form was pre-filled with.
+func parseBlockHours(raw, current string, closed bool) (float64, bool, error) {
+	if raw == "" {
+		return 0, false, nil
+	}
+	if !closed {
+		return 0, false, fmt.Errorf("Hours can only be set on a closed block.")
+	}
+	hours, err := strconv.ParseFloat(raw, 64)
+	if err != nil || hours <= 0 || hours > 24 {
+		return 0, false, fmt.Errorf("Hours must be a number 0-24.")
+	}
+	return hours, raw != current, nil
+}
+
 func (m tuiModel) updateFormMode(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
@@ -575,12 +614,25 @@ func (m tuiModel) submitBlockStart() (tea.Model, tea.Cmd) {
 func (m tuiModel) submitBlockUpdateShallow() (tea.Model, tea.Cmd) {
 	outcome := strings.TrimSpace(m.f.values[0])
 	description := strings.TrimSpace(m.f.values[1])
+	hoursRaw := strings.TrimSpace(m.f.values[2])
 	if outcome == "" {
 		m.f.errMsg = "Outcome can't be blank."
 		return m, nil
 	}
 
-	_, err := tuiDB.Exec(`UPDATE blocks SET outcome = ?, done_notes = ? WHERE id = ?`, outcome, description, m.f.ctxID)
+	hours, hoursChanged, err := parseBlockHours(hoursRaw, m.f.ctxHours, m.f.ctxClosed)
+	if err != nil {
+		m.f.errMsg = err.Error()
+		return m, nil
+	}
+
+	_, err = tuiDB.Exec(`UPDATE blocks SET outcome = ?, done_notes = ? WHERE id = ?`, outcome, description, m.f.ctxID)
+	if err == nil && hoursChanged {
+		_, err = tuiDB.Exec(
+			`UPDATE blocks SET closed_at = datetime(created_at, ?) WHERE id = ?`,
+			fmt.Sprintf("+%g hours", hours), m.f.ctxID,
+		)
+	}
 	if err != nil {
 		m.err = err
 		m.mode = "browse"
@@ -652,14 +704,21 @@ func (m tuiModel) submitBlockUpdate() (tea.Model, tea.Cmd) {
 	doneNotes := strings.TrimSpace(m.f.values[3])
 	notDoneNotes := strings.TrimSpace(m.f.values[4])
 	filesLinks := strings.TrimSpace(m.f.values[5])
+	hoursRaw := strings.TrimSpace(m.f.values[6])
 
 	if outcome == "" || contextReload == "" {
 		m.f.errMsg = "Outcome, context reload can't be blank."
 		return m, nil
 	}
 
+	hours, hoursChanged, err := parseBlockHours(hoursRaw, m.f.ctxHours, m.f.ctxClosed)
+	if err != nil {
+		m.f.errMsg = err.Error()
+		return m, nil
+	}
+
 	id := m.f.ctxID
-	_, err := tuiDB.Exec(
+	_, err = tuiDB.Exec(
 		`UPDATE blocks SET
 			outcome = ?, context_reload = ?, 
 			deliverable = ?, done_notes = ?, not_done_notes = ?,
@@ -669,6 +728,12 @@ func (m tuiModel) submitBlockUpdate() (tea.Model, tea.Cmd) {
 		deliverable, doneNotes, notDoneNotes,
 		filesLinks, id,
 	)
+	if err == nil && hoursChanged {
+		_, err = tuiDB.Exec(
+			`UPDATE blocks SET closed_at = datetime(created_at, ?) WHERE id = ?`,
+			fmt.Sprintf("+%g hours", hours), id,
+		)
+	}
 
 	if err != nil {
 		m.err = err

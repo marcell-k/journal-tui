@@ -230,8 +230,10 @@ type form struct {
 	field  int
 	errMsg string
 
-	ctxID    int    // e.g. block id, goal id, project id being edited
-	ctxLabel string // e.g. the project's old name, for a friendly status message
+	ctxID     int    // e.g. block id, goal id, project id being edited
+	ctxLabel  string // e.g. the project's old name, for a friendly status message
+	ctxClosed bool   // block is already closed, so hours can be edited
+	ctxHours  string // pre-filled hours value, to detect a real change
 }
 
 func newForm(title string, labels []string, values []string) form {
@@ -278,11 +280,11 @@ var (
 	blockUpdateFieldLabels = []string{
 		"Outcome", "Context reload",
 		"Deliverable", "Done", "Not done",
-		"Files/links",
+		"Files/links", "Hours",
 	}
 	blockStartFieldLabels    = []string{"Outcome", "Context reload"}
 	blockLogFieldLabels      = []string{"Outcome", "Description", "Hours"}
-	shallowUpdateFieldLabels = []string{"Outcome", "Description"}
+	shallowUpdateFieldLabels = []string{"Outcome", "Description", "Hours"}
 	sleepFieldLabels         = []string{"Hours", "Quality (1-10)", "Feel (1-10)", "Water (L)", "Day"}
 	sleepUpdateFieldLabels   = []string{"Water (L)", "Hours", "Quality (1-10)", "Feel (1-10)", "Day"}
 	goalAddFieldLabels       = []string{"Goal", "Day"}
