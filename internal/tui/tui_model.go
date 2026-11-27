@@ -392,17 +392,15 @@ func loadTUIMetrics(weekStart string) ([]tuiMetric, error) {
 }
 
 func loadTUIProjects() ([]tuiProject, error) {
+	// Hint is the latest block's next step, falling back to its outcome. Looking
+	// at the latest block only keeps older next steps from showing up as stale.
 	rows, err := tuiDB.Query(`
-		SELECT p.id, p.name, ns.next_step
+		SELECT p.id, p.name,
+		       COALESCE(NULLIF(TRIM(b.next_step), ''), b.outcome)
 		FROM projects p
-		LEFT JOIN (
-			SELECT project_id, next_step FROM blocks
-			WHERE id IN (
-				SELECT MAX(id) FROM blocks
-				WHERE next_step IS NOT NULL AND next_step != '' AND project_id IS NOT NULL
-				GROUP BY project_id
-			)
-		) ns ON ns.project_id = p.id
+		LEFT JOIN blocks b ON b.id = (
+			SELECT MAX(id) FROM blocks WHERE project_id = p.id
+		)
 		ORDER BY p.id`)
 	if err != nil {
 		return nil, err
@@ -412,12 +410,12 @@ func loadTUIProjects() ([]tuiProject, error) {
 	var out []tuiProject
 	for rows.Next() {
 		var p tuiProject
-		var nextStep sql.NullString
-		if err := rows.Scan(&p.id, &p.name, &nextStep); err != nil {
+		var hint sql.NullString
+		if err := rows.Scan(&p.id, &p.name, &hint); err != nil {
 			return nil, err
 		}
-		if nextStep.Valid {
-			p.nextStep = nextStep.String
+		if hint.Valid {
+			p.hint = hint.String
 		}
 		out = append(out, p)
 	}

@@ -18,7 +18,7 @@ func selectProject(reader *bufio.Reader) (int, error) {
 	}
 	defer rows.Close()
 
-	nextSteps, err := lastNextSteps(conn)
+	nextSteps, err := lastProjectHints(conn)
 	if err != nil {
 		return 0, err
 	}
@@ -69,13 +69,14 @@ func selectProject(reader *bufio.Reader) (int, error) {
 	}
 }
 
-func lastNextSteps(conn *sql.DB) (map[int]string, error) {
+func lastProjectHints(conn *sql.DB) (map[int]string, error) {
+	// Hint is the latest block's next step, falling back to its outcome. Looking
+	// at the latest block only keeps older next steps from showing up as stale.
 	rows, err := conn.Query(`
-		SELECT project_id, next_step FROM blocks
-		WHERE id IN (
-			SELECT MAX(id) FROM blocks
-			WHERE next_step IS NOT NULL AND next_step != '' AND project_id IS NOT NULL
-			GROUP BY project_id
+		SELECT p.id, COALESCE(NULLIF(TRIM(b.next_step), ''), b.outcome)
+		FROM projects p
+		LEFT JOIN blocks b ON b.id = (
+			SELECT MAX(id) FROM blocks WHERE project_id = p.id
 		)`)
 	if err != nil {
 		return nil, err
@@ -85,11 +86,13 @@ func lastNextSteps(conn *sql.DB) (map[int]string, error) {
 	out := map[int]string{}
 	for rows.Next() {
 		var pid int
-		var ns string
-		if err := rows.Scan(&pid, &ns); err != nil {
+		var hint sql.NullString
+		if err := rows.Scan(&pid, &hint); err != nil {
 			return nil, err
 		}
-		out[pid] = ns
+		if hint.Valid {
+			out[pid] = hint.String
+		}
 	}
 	return out, rows.Err()
 }

@@ -217,9 +217,9 @@ type tuiMetric struct {
 }
 
 type tuiProject struct {
-	id       int
-	name     string
-	nextStep string
+	id   int
+	name string
+	hint string
 }
 
 // ---------- generic form ----------

@@ -559,8 +559,8 @@ func (m tuiModel) viewStartProject() string {
 	for i, p := range m.projects {
 		namePadded := fmt.Sprintf("%-*s", maxNameLen, p.name)
 		var hint string
-		if p.nextStep != "" {
-			hint = " " + dimStyle.Render("("+p.nextStep+")")
+		if p.hint != "" {
+			hint = " " + dimStyle.Render("("+p.hint+")")
 		}
 		if i == m.projectCur {
 			b.WriteString(cursorStyle.Render("> " + namePadded))
